@@ -34,9 +34,13 @@ int pull_dll_sum =
   dll_pull_osapiwrappers_mmap + dll_pull_osapiwrappers_virtualMem + dll_pull_osapiwrappers_cpuFeatures +
   dll_pull_osapiwrappers_versionQuery + dll_pull_osapiwrappers_winVersionQuery +
 
-  dll_pull_kernel_cpuFreq + dll_pull_kernel_dagorHwBreakpoint + dll_pull_kernel_dagorHwExcept + dll_pull_kernel_debug +
-  dll_pull_kernel_fatalerr + dll_pull_kernel_kernelGlobalSetting + dll_pull_kernel_log + dll_pull_kernel_debugDumpStack +
-  dll_pull_kernel_cpu_control + dll_pull_kernel_perfTimer + dll_pull_perfMon_daProfilerLogDump +
+  dll_pull_kernel_cpuFreq +
+#if DAGOR_DBGLEVEL != 0 // dagorHwBreakpoint.cpp is not built in release (see engine/kernel/jamfile)
+  dll_pull_kernel_dagorHwBreakpoint +
+#endif
+  dll_pull_kernel_dagorHwExcept + dll_pull_kernel_debug + dll_pull_kernel_fatalerr + dll_pull_kernel_kernelGlobalSetting +
+  dll_pull_kernel_log + dll_pull_kernel_debugDumpStack + dll_pull_kernel_cpu_control + dll_pull_kernel_perfTimer +
+  dll_pull_perfMon_daProfilerLogDump +
 
   dll_pull_memory_profile + dll_pull_memory_dagmem + dll_pull_memory_mspaceAlloc + dll_pull_memory_framemem + dll_pull_memory_physmem +
 
