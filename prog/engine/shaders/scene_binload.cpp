@@ -222,7 +222,7 @@ void RenderScene::loadBinary(IGenLoad &crd, dag::ConstSpan<TEXTUREID> texMap, bo
   }
   DAGOR_CATCH(const IGenLoad::LoadException &e)
   {
-#if _TARGET_PC && !_TARGET_STATIC_LIB
+#if defined(DAGOR_EXCEPTIONS_ENABLED) && _TARGET_PC && !_TARGET_STATIC_LIB
     logwarn("can't load binary scene: %s, %s", e.excDesc, DAGOR_EXC_STACK_STR(e));
 #elif defined(DAGOR_EXCEPTIONS_ENABLED)
     DAG_FATAL("can't load binary scene: %s, %s", e.excDesc, DAGOR_EXC_STACK_STR(e));
