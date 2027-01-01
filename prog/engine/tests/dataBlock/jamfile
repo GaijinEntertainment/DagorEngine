@@ -32,6 +32,7 @@ Sources =
   test_nesting_depth.cpp
   test_vromfs_pack.cpp
   test_delete_directive.cpp
+  test_comments.cpp
 ;
 
 UseProgLibs +=
