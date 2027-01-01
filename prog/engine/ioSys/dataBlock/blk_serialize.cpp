@@ -229,6 +229,10 @@ bool DataBlock::writeText(BufferedWriter &cb, int level, int *max_lines, int max
     if (--max_lines[0] == 0) \
   return false
 
+  auto isOneLineBlock = [](const DataBlock &block) {
+    return DataBlock::writeOneParamBlockCompact && block.paramCount() == 1 && block.blockCount() == 0;
+  };
+
   auto oldParams = getParamsImpl();
   int skipped_comments = 0;
   bool skip_next_indent = false;
@@ -264,9 +268,8 @@ bool DataBlock::writeText(BufferedWriter &cb, int level, int *max_lines, int max
 
     if (level > 0 && !continueArray)
     {
-      const bool isWriteOneLineBlock = DataBlock::writeOneParamBlockCompact && paramCount() == 1 && blockCount() == 0;
       if (!skip_next_indent)
-        writeIndent(cb, isWriteOneLineBlock ? 1 : level * 2);
+        writeIndent(cb, isOneLineBlock(*this) ? 1 : level * 2);
       else
         skip_next_indent = false;
     }
@@ -386,28 +389,65 @@ bool DataBlock::writeText(BufferedWriter &cb, int level, int *max_lines, int max
     }
   }
 
+  auto getBlockNameAt = [&](uint32_t idx) -> const char * {
+    if (idx >= blockCount())
+      return nullptr;
+    const DataBlock &bb = *getBlock(idx);
+    return bb.getName(bb.getNameId());
+  };
+
+  auto isCommentBlockAt = [&](uint32_t idx) -> bool {
+    const char *nm = getBlockNameAt(idx);
+    return nm && DAGOR_UNLIKELY(CHECK_COMMENT_PREFIX(nm));
+  };
+
+  auto isEndOfLineCommentBlockAt = [&](uint32_t idx) -> bool {
+    const char *nm = getBlockNameAt(idx);
+    return nm && DAGOR_UNLIKELY(CHECK_COMMENT_PREFIX(nm)) && IS_COMMENT_POST(nm);
+  };
+
+  bool hasNonCommentBlock = false;
+  uint32_t lastNonCommentBlockIdx = 0;
+  for (uint32_t idx = blockCount(); idx > 0; --idx)
+  {
+    if (!isCommentBlockAt(idx - 1))
+    {
+      lastNonCommentBlockIdx = idx - 1;
+      hasNonCommentBlock = true;
+      break;
+    }
+  }
+
+  auto hasNonCommentBlockAtOrAfter = [hasNonCommentBlock, lastNonCommentBlockIdx](uint32_t blockIdx) {
+    return hasNonCommentBlock && blockIdx <= lastNonCommentBlockIdx;
+  };
+
+  const bool commentsAsParams = DataBlock::parseCommentsAsParams;
   bool params_blocks_sep = false;
   for (uint32_t i = 0, e = blockCount(); i < e; ++i)
   {
     const DataBlock &b = *getBlock(i);
-    const bool isWriteOneLineBlock = DataBlock::writeOneParamBlockCompact && b.paramCount() == 1 && b.blockCount() == 0;
+    const bool isWriteOneLineBlock = isOneLineBlock(b);
     bool isCIdent = true;
     const char *blkName = b.getName(b.getNameId());
     if (!blkName)
       blkName = "@null";
     if (DAGOR_UNLIKELY(CHECK_COMMENT_PREFIX(blkName)))
     {
-      if (DAGOR_LIKELY(!DataBlock::parseCommentsAsParams))
+      if (DAGOR_LIKELY(!commentsAsParams))
         continue;
-      if (level > 0)
+      const bool isEndOfLineCommentBlock = IS_COMMENT_POST(blkName) && i > 0;
+      const bool isLeadingCommentBlock = hasNonCommentBlockAtOrAfter(i + 1);
+      if (!isEndOfLineCommentBlock)
       {
-        if (!params_blocks_sep && paramCount() > skipped_comments)
+        if (level >= 0 && isLeadingCommentBlock && !params_blocks_sep && paramCount() > skipped_comments)
         {
           params_blocks_sep = true;
           cb.write(eol, eolLen);
           CHECK_LINES_LIMIT();
         }
-        writeIndent(cb, level * 2);
+        if (level > 0)
+          writeIndent(cb, level * 2);
       }
 
       if (IS_COMMENT_C(blkName))
@@ -424,6 +464,15 @@ bool DataBlock::writeText(BufferedWriter &cb, int level, int *max_lines, int max
         cb.write(eol, eolLen);
       }
       CHECK_LINES_LIMIT();
+      if (isEndOfLineCommentBlock && level >= 0 && !isEndOfLineCommentBlockAt(i + 1) && hasNonCommentBlockAtOrAfter(i + 1))
+      {
+        const DataBlock &prev = *getBlock(i - 1);
+        if (!isOneLineBlock(prev))
+        {
+          cb.write(eol, eolLen);
+          CHECK_LINES_LIMIT();
+        }
+      }
       continue;
     }
 
@@ -442,40 +491,40 @@ bool DataBlock::writeText(BufferedWriter &cb, int level, int *max_lines, int max
       isCIdent = dblk::is_ident_char(*c);
     (isCIdent ? writeString : writeStringValue)(cb, blkName);
     if (b.isEmpty())
-    {
       cb.write("{}", 2);
-      cb.write(eol, eolLen);
-      CHECK_LINES_LIMIT();
-      continue;
-    }
-
-    cb.write("{", 1);
-    if (print_with_limits && max_levels == 1)
+    else
     {
-      cb.write(" ... }", 6);
-      cb.write(eol, eolLen);
-      CHECK_LINES_LIMIT();
-      continue;
-    }
-    if (!((level < 0 || DataBlock::writeOneParamBlockCompact) && b.paramCount() == 1 && b.blockCount() == 0))
-    {
-      cb.write(eol, eolLen);
-      CHECK_LINES_LIMIT();
-    }
+      cb.write("{", 1);
+      if (print_with_limits && max_levels == 1)
+      {
+        cb.write(" ... }", 6);
+        cb.write(eol, eolLen);
+        CHECK_LINES_LIMIT();
+        continue;
+      }
+      if (!((level < 0 || DataBlock::writeOneParamBlockCompact) && b.paramCount() == 1 && b.blockCount() == 0))
+      {
+        cb.write(eol, eolLen);
+        CHECK_LINES_LIMIT();
+      }
 
-    if (!b.writeText<print_with_limits>(cb, level >= 0 ? level + 1 : level, max_lines, print_with_limits ? max_levels - 1 : max_levels,
-          write_arrays))
-      return false;
-    if (level > 0)
-      writeIndent(cb, isWriteOneLineBlock ? 1 : level * 2);
-    cb.write("}", 1);
-    if (!isWriteOneLineBlock)
+      if (!b.writeText<print_with_limits>(cb, level >= 0 ? level + 1 : level, max_lines,
+            print_with_limits ? max_levels - 1 : max_levels, write_arrays))
+        return false;
+      if (level > 0)
+        writeIndent(cb, isWriteOneLineBlock ? 1 : level * 2);
+      cb.write("}", 1);
+    }
+    const bool nextIsEndOfLineCommentBlock = commentsAsParams && isEndOfLineCommentBlockAt(i + 1);
+    if (nextIsEndOfLineCommentBlock)
+      cb.write(" ", 1);
+    else if (!isWriteOneLineBlock)
       cb.write(eol, eolLen);
     else
       cb.write(compactEol, compactEolLen);
     CHECK_LINES_LIMIT();
 
-    if (i != e - 1 && level >= 0 && !isWriteOneLineBlock)
+    if (!nextIsEndOfLineCommentBlock && hasNonCommentBlockAtOrAfter(i + 1) && level >= 0 && !isWriteOneLineBlock)
     {
       cb.write(eol, eolLen);
       CHECK_LINES_LIMIT();
@@ -1172,8 +1221,6 @@ static bool dblk::save_to_text_file_ex(const DataBlock &blk, const char *filenam
     return false;
 
 #if _TARGET_C3
-
-
 
 
 #else

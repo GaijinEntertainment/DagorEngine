@@ -213,20 +213,21 @@ bool DataBlockParser::skipWhite(bool allow_crlf, bool track_newline_after_param,
         if (nc == '/' && parse_comments)
         {
           const char *cpp_comment_start = curp;
+          // Stop before CR/LF; let the whitespace loop handle line endings.
           while (!endOfText())
           {
-            char cc = *curp++;
-            if (cc == '\r' || cc == '\n')
+            if (const char cc = *curp; cc == '\r' || cc == '\n')
               break;
+            ++curp;
           }
           if (DAGOR_UNLIKELY(DataBlock::parseCommentsAsParams))
           {
             if (wasNewlineAfterStatement || lastStatement == -1)
-              pendCmnt.push_back(PendingComment{cpp_comment_start, curp - 1, true});
+              pendCmnt.push_back(PendingComment{cpp_comment_start, curp, true});
             else if (lastStatement == 0)
-              blkRef->addStr(COMMENT_POST_CPP, String::mk_sub_str(cpp_comment_start, curp - 1));
+              blkRef->addStr(COMMENT_POST_CPP, String::mk_sub_str(cpp_comment_start, curp));
             else
-              blkRef->addNewBlock(COMMENT_POST_CPP)->addStr(COMMENT_POST_CPP, String::mk_sub_str(cpp_comment_start, curp - 1));
+              blkRef->addNewBlock(COMMENT_POST_CPP)->addStr(COMMENT_POST_CPP, String::mk_sub_str(cpp_comment_start, curp));
           }
           continue;
         }
@@ -497,7 +498,8 @@ bool DataBlockParser::getValue(TempString &value)
         if (value.size() > 1 && value[value.size() - 1] == '\n')
           value.erase(value.size() - 1, 1);
         curp += 3;
-        if (!skipWhite())
+        // Disable allow_crlf and comment parsing so the newline after the param is tracked
+        if (!skipWhite(/*allow_crlf*/ false, /*track_newline_after_param*/ false, /*parse_comments*/ false))
           return false;
         if (*curp == ';')
           ++curp;
@@ -1016,6 +1018,8 @@ bool DataBlockParser::parse(DataBlock &blk, int depth)
     {
       if (depth > 0)
         SYNTAX_ERROR("unexpected EOF");
+      if (DAGOR_UNLIKELY(DataBlock::parseCommentsAsParams))
+        flushPendingComments(blk, false);
       break;
     }
 
@@ -1180,6 +1184,7 @@ bool DataBlockParser::parse(DataBlock &blk, int depth)
           return false;
       }
       blkRef = &blk;
+      wasNewlineAfterStatement = false;
       lastStatement = 1;
     }
     else if (*curp == ':')
